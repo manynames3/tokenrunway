@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!dist", "!native", "!watch/**/*.xcassets", "!**/*.md", "!bun.lock", "!package-lock.json"]
+    "includes": [
+      "**",
+      "!dist",
+      "!native",
+      "!watch/**/*.xcassets",
+      "!**/*.md",
+      "!bun.lock",
+      "!package-lock.json"
+    ]
   },
   "formatter": {
     "enabled": true,

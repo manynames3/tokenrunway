@@ -37,7 +37,10 @@ targets:
   TokenRunwayWidgets:
     type: app-extension
     platform: watchOS
-    sources: [Widgets, Shared]
+    sources:
+      - path: Widgets
+        excludes: ["*.plist"]
+      - Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.manynames3.tokenrunway.watch.widgets
@@ -77,7 +80,10 @@ targets:
   TokenRunwayPhoneWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, Shared]
+    sources:
+      - path: Widgets
+        excludes: ["*.plist"]
+      - Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.manynames3.tokenrunway.ios.widgets

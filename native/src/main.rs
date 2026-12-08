@@ -21,6 +21,7 @@ mod format;
 mod platform;
 mod poller;
 mod prefs;
+mod relay;
 mod reminders;
 mod reset_history;
 mod screens;

@@ -174,6 +174,7 @@ impl App {
         let (data, commands) = poller::spawn(cc.egui_ctx.clone(), settings.clone());
         crate::auto_continue::spawn(data.clone());
         crate::web::init(&data);
+        crate::relay::init(&data);
         App {
             pet: Pet::new(&cc.egui_ctx),
             effects: crate::companions::Effects::new(),
@@ -580,7 +581,7 @@ impl App {
             details.push("Estimate from local logs; not subscription spend or purchased credits".into());
         }
         details.push("Remaining reset credits are not reported by providers".into());
-        tray.set_rows(rows, details, crate::web::menu());
+        tray.set_rows(rows, details, crate::web::menu(), crate::relay::menu());
         let events = tray.take_events();
         let icon = tray.rect();
         for e in events {

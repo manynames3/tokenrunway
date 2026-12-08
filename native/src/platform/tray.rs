@@ -19,8 +19,9 @@ pub enum TrayEvent {
     Floating,
 }
 
-/// The wall display's part of the menu: its switch and, while it's on, the
-/// address to open on the other screen (or why it couldn't start).
+/// A switch in the menu with its status lines: the wall display (while on,
+/// the address to open, or why it couldn't start) and Apple Watch sync
+/// (the pairing code, or why it failed).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WallMenu {
     pub on: bool,
@@ -37,6 +38,7 @@ pub struct Tray {
     /// the fine print in the Details submenu, as last shown
     details: Vec<String>,
     wall_menu: WallMenu,
+    watch_menu: WallMenu,
     /// when the menu was last rebuilt, to cap how often it can be
     built: Option<std::time::Instant>,
     events: Arc<Mutex<Vec<TrayEvent>>>,
@@ -50,6 +52,8 @@ const FLOATING: &str = "tokenrunway.floating";
 const WALL: &str = "tokenrunway.wall";
 const COPY: &str = "tokenrunway.copy";
 const QUIT: &str = "tokenrunway.quit";
+const WATCH: &str = "tokenrunway.watch";
+const WATCH_CODE: &str = "tokenrunway.watch-code";
 
 /// The least time between two rebuilds of the menu. A row that changes on
 /// every frame, from any cause, then costs a rebuild every few seconds
@@ -230,7 +234,7 @@ fn row_item(row: &Row) -> Option<MenuItem> {
 }
 
 // the menu: the limit rows (read-only), the fine print, then the actions
-fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu) -> Option<Menu> {
+fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMenu) -> Option<Menu> {
     let menu = Menu::new();
     for r in rows {
         if let Some(item) = row_item(r) {
@@ -260,6 +264,16 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu) -> Option<Menu>
         item.set_attributed_title(Some(&styled_title(l, Ink::Secondary, false)));
         menu.append(&item).ok()?;
     }
+    menu.append(&CheckMenuItem::with_id(WATCH, "Apple Watch sync", true, watch.on, None)).ok()?;
+    for l in &watch.lines {
+        let item = status_item(l);
+        #[cfg(target_os = "macos")]
+        item.set_attributed_title(Some(&styled_title(l, Ink::Secondary, false)));
+        menu.append(&item).ok()?;
+    }
+    if watch.on {
+        menu.append(&MenuItem::with_id(WATCH_CODE, "New watch pairing code", true, None)).ok()?;
+    }
     if wall.link.is_some() {
         menu.append(&MenuItem::with_id(COPY, "Copy wall display link", true, None)).ok()?;
     }
@@ -286,7 +300,7 @@ impl Tray {
     /// Put the icon in the menu bar. Call on the main thread.
     pub fn new(ctx: &Context) -> Option<Self> {
         let events: Arc<Mutex<Vec<TrayEvent>>> = Arc::default();
-        let menu = build_menu(&[], &[], &WallMenu::default())?;
+        let menu = build_menu(&[], &[], &WallMenu::default(), &WallMenu::default())?;
         let builder = TrayIconBuilder::new();
         // macOS tints a template icon for the menu bar's theme
         #[cfg(target_os = "macos")]
@@ -310,11 +324,12 @@ impl Tray {
                 QUIT => std::process::exit(0),
                 // handled here, not in a frame: a hidden window gets none,
                 // and the server needs no window to start or stop
-                WALL | COPY => {
-                    if e.id.as_ref() == WALL {
-                        crate::web::toggle();
-                    } else {
-                        crate::web::copy_link();
+                WALL | COPY | WATCH | WATCH_CODE => {
+                    match e.id.as_ref() {
+                        WALL => crate::web::toggle(),
+                        COPY => crate::web::copy_link(),
+                        WATCH => crate::relay::toggle(),
+                        _ => crate::relay::new_code(),
                     }
                     c.request_repaint();
                     return;
@@ -329,24 +344,34 @@ impl Tray {
             }
             c.request_repaint();
         }));
-        Some(Tray { icon, title: String::new(), rows: vec![], details: vec![], wall_menu: WallMenu::default(), built: None, events })
+        Some(Tray {
+            icon,
+            title: String::new(),
+            rows: vec![],
+            details: vec![],
+            wall_menu: WallMenu::default(),
+            watch_menu: WallMenu::default(),
+            built: None,
+            events,
+        })
     }
 
     /// The rows at the top of the menu and the fine print under Details;
     /// rebuilt only when what they show changes, and at most every few
     /// seconds (the wall display's switch answers at once).
-    pub fn set_rows(&mut self, rows: Vec<Row>, details: Vec<String>, wall: WallMenu) {
-        if rows == self.rows && details == self.details && wall == self.wall_menu {
+    pub fn set_rows(&mut self, rows: Vec<Row>, details: Vec<String>, wall: WallMenu, watch: WallMenu) {
+        if rows == self.rows && details == self.details && wall == self.wall_menu && watch == self.watch_menu {
             return;
         }
-        if !should_rebuild(self.built.map(|t| t.elapsed()), wall != self.wall_menu) {
+        if !should_rebuild(self.built.map(|t| t.elapsed()), wall != self.wall_menu || watch != self.watch_menu) {
             return;
         }
-        if let Some(menu) = build_menu(&rows, &details, &wall) {
+        if let Some(menu) = build_menu(&rows, &details, &wall, &watch) {
             self.icon.set_menu(Some(Box::new(menu)));
             self.rows = rows;
             self.details = details;
             self.wall_menu = wall;
+            self.watch_menu = watch;
             self.built = Some(std::time::Instant::now());
         }
     }

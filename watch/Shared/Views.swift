@@ -105,7 +105,7 @@ struct PairView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Image("claude-idle").resizable().interpolation(.none).frame(width: 56, height: 56)
-                Text("On the Mac: TokenRunway menu › Apple Watch sync. Enter the code it shows here.")
+                Text("On the Mac: TokenRunway menu › Apple Watch & iPhone sync. Enter the code it shows here.")
                     .font(.footnote).multilineTextAlignment(.center).foregroundStyle(Palette.muted)
                 TextField("8-digit code", text: $code)
                     .textContentType(.oneTimeCode)

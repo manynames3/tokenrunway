@@ -22,6 +22,23 @@ struct Limit: Codable, Hashable {
     var resetDate: Date? { reset_at.map { Date(timeIntervalSince1970: $0 / 1000) } }
     /// how tight it is: out first, then the highest use, then the later reset
     var weight: (Int, Int, Double) { (out ? 1 : 0, Int((pct ?? -1) * 10), reset_at ?? 0) }
+
+    /// How far through its window it is, 0-100: where an even spend would be.
+    func elapsed(_ now: Date = .now) -> Double? {
+        guard let w = window_ms, w > 0, let r = resetDate else { return nil }
+        let left = r.timeIntervalSince(now) * 1000
+        return min(max((w - left) / w * 100, 0), 100)
+    }
+
+    /// At this pace, when it runs out, if that's before it resets. Only once
+    /// 3% of the window has passed and use is clearly ahead of the clock.
+    func runsOut(_ now: Date = .now) -> Date? {
+        guard let p = pct, p > 0, !out, let el = elapsed(now), el >= 3, p >= el + 5,
+              let w = window_ms, let r = resetDate else { return nil }
+        let spent = w * el / 100 / 1000
+        let at = now + (100 - p) / p * spent
+        return at < r ? at : nil
+    }
 }
 
 struct Service: Codable, Hashable, Identifiable {

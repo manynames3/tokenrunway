@@ -3,10 +3,10 @@
 // Mirrors native/src/web.rs (the wall display) so both screens agree.
 
 import Foundation
+import Security
 import SwiftUI
 
 let relayURL = URL(string: "https://tokenrunway-relay.hangi87.workers.dev")!
-let appGroup = "group.dev.manynames3.tokenrunway.watch"
 /// shortcut: the Mac's heads-up and fire thresholds aren't sent; these are its defaults.
 let warnAt = 75.0
 let fireAt = 90.0
@@ -100,18 +100,38 @@ func countdown(to d: Date?, from now: Date = .now) -> String {
     return "\(m)m"
 }
 
-/// The token and the last reading, shared with the complications.
+/// The token and the last reading, shared with the complications through
+/// the keychain: both targets list the same access group first, so items
+/// land there. (A free Apple ID can't register an App Group.)
 enum Store {
-    static let defaults = UserDefaults(suiteName: appGroup) ?? .standard
-
     static var token: String? {
-        get { defaults.string(forKey: "token") }
-        set { defaults.set(newValue, forKey: "token") }
+        get { read("token").flatMap { String(data: $0, encoding: .utf8) } }
+        set { write("token", newValue.map { Data($0.utf8) }) }
     }
 
     static var snapshot: Snapshot? {
-        get { defaults.data(forKey: "snapshot").flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } }
-        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "snapshot") }
+        get { read("snapshot").flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } }
+        set { write("snapshot", newValue.flatMap { try? JSONEncoder().encode($0) }) }
+    }
+
+    private static func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "tokenrunway", kSecAttrAccount as String: key]
+    }
+
+    private static func read(_ key: String) -> Data? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        var out: AnyObject?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    private static func write(_ key: String, _ data: Data?) {
+        SecItemDelete(query(key) as CFDictionary)
+        guard let data else { return }
+        var q = query(key)
+        q[kSecValueData as String] = data
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(q as CFDictionary, nil)
     }
 }
 

@@ -50,7 +50,7 @@ The page answers one question from across the room, can I keep coding: a line ac
 
 ### Apple Watch
 
-**Apple Watch sync** in the menu sends the readings to a small relay that the watch app reads ([ADR-016](../decisions/ADR-016-apple-watch-reads-a-hosted-relay.md)). Switching it on shows an 8-digit code for 10 minutes to type on the watch; **New watch pairing code** makes another. The menu then says when it last sent. The Mac sends a change at most every 2 minutes, and a heartbeat every 15.
+**Apple Watch & iPhone sync** in the menu sends the readings to a small relay that the watch app reads ([ADR-016](../decisions/ADR-016-apple-watch-reads-a-hosted-relay.md)). Switching it on shows an 8-digit code for 10 minutes, in the menu and as a notification, to type on the watch, iPhone or iPad; **New pairing code** makes another. The menu then says when it last sent. The Mac sends a change at most every 2 minutes, and a heartbeat every 15.
 
 The watch face (`watch/`) shows the limit that runs out first, with its service's pet in a ring, the reset time, and a chip for each other service. When that limit is out, the face counts down to its return and names the service with the most left. Swiping up lists every limit. Complications (circular, corner, inline, rectangular) show the same. The watch notifies at 75% and 90%, when a service runs out, and that it's back only once a fresh, lower reading shows it. When the Mac hasn't sent for 30 minutes, the watch says when it was last seen.
 

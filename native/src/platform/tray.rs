@@ -264,7 +264,7 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMen
         item.set_attributed_title(Some(&styled_title(l, Ink::Secondary, false)));
         menu.append(&item).ok()?;
     }
-    menu.append(&CheckMenuItem::with_id(WATCH, "Apple Watch sync", true, watch.on, None)).ok()?;
+    menu.append(&CheckMenuItem::with_id(WATCH, "Apple Watch & iPhone sync", true, watch.on, None)).ok()?;
     for l in &watch.lines {
         let item = status_item(l);
         #[cfg(target_os = "macos")]
@@ -272,7 +272,7 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMen
         menu.append(&item).ok()?;
     }
     if watch.on {
-        menu.append(&MenuItem::with_id(WATCH_CODE, "New watch pairing code", true, None)).ok()?;
+        menu.append(&MenuItem::with_id(WATCH_CODE, "New pairing code", true, None)).ok()?;
     }
     if wall.link.is_some() {
         menu.append(&MenuItem::with_id(COPY, "Copy wall display link", true, None)).ok()?;

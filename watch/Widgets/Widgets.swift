@@ -68,9 +68,28 @@ struct WidgetView: View {
         }
     }
 
-    /// every limit that has a reading, most urgent first
-    func rings(_ snap: Snapshot) -> [(Service, Limit)] {
-        snap.services.flatMap { s in s.limits.filter { $0.pct != nil }.map { (s, $0) } }.sorted { $0.1.weight > $1.1.weight }
+    /// Claude first, then Codex, then anything else: each gets the same room
+    func services(_ snap: Snapshot) -> [Service] {
+        snap.services.filter { $0.binding != nil }.sorted { order($0.id) < order($1.id) }
+    }
+
+    func order(_ id: String) -> Int { ["claude": 0, "codex": 1][id] ?? 2 }
+
+    /// up to `each` limits per service, in their own order (5h, then week)
+    func rings(_ snap: Snapshot, each: Int) -> [(Service, Limit)] {
+        services(snap).prefix(2).flatMap { s in s.limits.filter { $0.pct != nil }.prefix(each).map { (s, $0) } }
+    }
+
+    /// one service's binding limit: ring, percent, and what it is
+    func tile(_ s: Service, size: CGFloat) -> some View {
+        let l = s.binding!
+        return VStack(spacing: 4) {
+            PetRing(service: s, limit: l, line: size > 70 ? 8 : 6).frame(width: size, height: size)
+            Text(l.out ? countdown(to: l.resetDate) : "\(Int(l.pct ?? 0))%")
+                .font(.system(.headline, design: .rounded).weight(.bold)).foregroundStyle(Palette.tint(s, l.pct))
+            Text(l.title(s)).font(.caption2).foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -105,15 +124,10 @@ struct WidgetView: View {
             }
         #if os(iOS)
         case .systemSmall:
-            VStack(spacing: 4) {
-                PetRing(service: lead, limit: l, line: 8).frame(width: 92, height: 92)
-                Text(l.out ? "out · \(countdown(to: l.resetDate))" : "\(Int(l.pct ?? 0))%")
-                    .font(.system(.title3, design: .rounded).weight(.bold)).foregroundStyle(Palette.tint(lead, l.pct))
-                Text(l.title(lead)).font(.caption2).foregroundStyle(Palette.muted)
-            }
+            HStack(spacing: 4) { ForEach(services(snap).prefix(2)) { tile($0, size: 52) } }
         case .systemMedium:
             HStack(spacing: 10) {
-                ForEach(Array(rings(snap).prefix(4).enumerated()), id: \.offset) { _, r in
+                ForEach(Array(rings(snap, each: 2).enumerated()), id: \.offset) { _, r in
                     VStack(spacing: 6) {
                         PetRing(service: r.0, limit: r.1).frame(width: 62, height: 62)
                         Text("\(Int(r.1.pct ?? 0))%").font(.system(.title3, design: .rounded).weight(.semibold)).foregroundStyle(Palette.tint(r.0, r.1.pct))
@@ -124,18 +138,8 @@ struct WidgetView: View {
             }
         case .systemLarge, .systemExtraLarge:
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    PetRing(service: lead, limit: l, line: 8).frame(width: 84, height: 84)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(l.out ? "\(lead.name) is out" : "\(l.title(lead)) \(Int(l.pct ?? 0))%")
-                            .font(.headline).foregroundStyle(Palette.tint(lead, l.pct))
-                        Text(l.out ? "back in \(countdown(to: l.resetDate))" : "resets \(resetText(l.resetDate))").font(.caption).foregroundStyle(Palette.muted)
-                        if l.out, let f = snap.fallback {
-                            Text("\(f.name) has \(100 - Int(f.pct))% left").font(.caption.weight(.semibold)).foregroundStyle(Palette.green)
-                        }
-                    }
-                }
-                ForEach(Array(rings(snap).prefix(6).enumerated()), id: \.offset) { _, r in
+                HStack { ForEach(services(snap).prefix(2)) { tile($0, size: 84) } }
+                ForEach(Array(rings(snap, each: 3).enumerated()), id: \.offset) { _, r in
                     HStack(spacing: 8) {
                         Image(r.0.pet()).resizable().interpolation(.none).frame(width: 22, height: 22)
                         VStack(alignment: .leading, spacing: 2) {

@@ -70,7 +70,7 @@ struct RootView: View {
                 #else
                 ScrollView {
                     VStack(spacing: 24) {
-                        FaceView(snap: snap).scaleEffect(1.6).frame(height: 330)
+                        DuoView(snap: snap)
                         ListView(snap: snap).frame(maxWidth: 520)
                     }
                     .padding()
@@ -234,5 +234,41 @@ struct Seen: View {
         if ago > 30 * 60 {
             Text("Mac last seen \(countdown(to: .now, from: snap.updated)) ago").font(.caption2).foregroundStyle(Palette.amber)
         }
+    }
+}
+
+/// iPhone and iPad: Claude and Codex side by side, the same size, each with
+/// the limit that binds it first.
+struct DuoView: View {
+    let snap: Snapshot
+
+    var body: some View {
+        let shown = snap.services.filter { $0.binding != nil }.sorted { ($0.id == "claude" ? 0 : $0.id == "codex" ? 1 : 2) < ($1.id == "claude" ? 0 : $1.id == "codex" ? 1 : 2) }
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            VStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(shown.prefix(2)) { s in half(s, s.binding!, ctx.date) }
+                }
+                Seen(snap: snap)
+            }
+        }
+    }
+
+    func half(_ s: Service, _ l: Limit, _ now: Date) -> some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle().stroke(Palette.track, lineWidth: 12)
+                Circle().trim(from: 0, to: min(l.pct ?? 0, 100) / 100)
+                    .stroke(Palette.tint(s, l.pct), style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(s.pet()).resizable().interpolation(.none).scaledToFit().padding(28)
+            }
+            .frame(maxWidth: 170).aspectRatio(1, contentMode: .fit)
+            Text(l.out ? "out · \(countdown(to: l.resetDate, from: now))" : "\(Int(l.pct ?? 0))%")
+                .font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Palette.tint(s, l.pct))
+            Text(l.title(s)).font(.subheadline.weight(.semibold))
+            Text(l.out ? "back at \(resetText(l.resetDate))" : "resets \(resetText(l.resetDate))").font(.caption).foregroundStyle(Palette.muted)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

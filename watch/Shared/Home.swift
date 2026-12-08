@@ -133,7 +133,13 @@ struct HomeView: View {
             HStack(spacing: 10) {
                 Image(s.pet()).resizable().interpolation(.none).frame(width: 36, height: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(s.name).font(.headline)
+                    HStack(spacing: 6) {
+                        Text(s.name).font(.headline)
+                        if let plan = s.plan {
+                            Text(plan).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.white.opacity(0.10), in: Capsule()).foregroundStyle(.secondary)
+                        }
+                    }
                     Text(s.working ? "working now" : s.stale == true ? "reading is old" : "idle")
                         .font(.caption).foregroundStyle(s.working ? Palette.green : s.stale == true ? Palette.amber : Palette.muted)
                 }

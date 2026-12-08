@@ -43,6 +43,7 @@ struct Limit: Codable, Hashable {
 
 struct Service: Codable, Hashable, Identifiable {
     var id: String
+    var plan: String?
     var working: Bool
     var stale: Bool?
     var limits: [Limit]

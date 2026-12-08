@@ -26,11 +26,11 @@ struct Provider: TimelineProvider {
     var sample: Snapshot {
         let now = Date.now.timeIntervalSince1970
         return Snapshot(updated_at: now * 1000, services: [
-            Service(id: "claude", working: true, limits: [
+            Service(id: "claude", plan: "Max", working: true, limits: [
                 Limit(label: "5h", pct: 46, reset_at: (now + 7200) * 1000, window_ms: nil),
                 Limit(label: "Week", pct: 84, reset_at: (now + 3 * 86400) * 1000, window_ms: nil),
             ]),
-            Service(id: "codex", working: false, limits: [
+            Service(id: "codex", plan: "Plus", working: false, limits: [
                 Limit(label: "5h", pct: 12, reset_at: (now + 9000) * 1000, window_ms: nil),
                 Limit(label: "Week", pct: 28, reset_at: (now + 5 * 86400) * 1000, window_ms: nil),
             ]),

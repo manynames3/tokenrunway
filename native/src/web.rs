@@ -413,7 +413,7 @@ fn cards(snap: &Snapshot) -> Vec<Card> {
     let mut claude = Card {
         kind: "claude",
         name: "Claude",
-        plan: None,
+        plan: snap.profile.as_ref().and_then(|p| p.plan.clone()),
         working: snap.usage.as_ref().is_some_and(|u| u.active),
         note: None,
         limits: vec![],
@@ -490,7 +490,7 @@ pub(crate) fn watch_snapshot(snap: &Snapshot, now: i64) -> serde_json::Value {
                     })
                 })
                 .collect();
-            serde_json::json!({ "id": c.kind, "working": c.working, "stale": c.stale.is_some(), "limits": limits })
+            serde_json::json!({ "id": c.kind, "plan": c.plan, "working": c.working, "stale": c.stale.is_some(), "limits": limits })
         })
         .collect();
     serde_json::json!({ "services": services })

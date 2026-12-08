@@ -110,7 +110,7 @@ pub fn menu() -> WallMenu {
     match &s.code {
         Some((code, made)) if made.elapsed() < CODE_LIFE => {
             let left = (CODE_LIFE - made.elapsed()).as_secs().div_ceil(60);
-            lines.push(format!("Watch code {} {} · {left} min left", &code[..4], &code[4..]));
+            lines.push(format!("Pairing code {} {} · {left} min left", &code[..4], &code[4..]));
         }
         _ if s.want_code => lines.push("Getting a pairing code…".into()),
         _ => {}
@@ -141,12 +141,19 @@ fn tick(agent: &ureq::Agent, data: &Shared) {
             s.want_code = false;
             match res {
                 Ok(_) => {
-                    s.code = Some((code, Instant::now()));
+                    s.code = Some((code.clone(), Instant::now()));
                     s.error = None;
                 }
                 Err(e) => s.error = Some(format!("Watch sync: couldn't reach the relay ({e})")),
             }
         });
+        // the menu closes on the click that asked for it, so the code also
+        // comes as a notification instead of waiting for the menu to reopen
+        let body = match STATUS.lock().ok().and_then(|s| s.as_ref()?.error.clone()) {
+            None => format!("Type {} {} into TokenRunway on your watch, iPhone or iPad. It works for 10 minutes.", &code[..4], &code[4..]),
+            Some(e) => e,
+        };
+        crate::alerts::send(&crate::alerts::Note { title: "Pairing code".into(), body, sound: false });
     }
     let Some(snap) = data.lock().ok().filter(|s| s.loaded).map(|s| crate::web::watch_snapshot(&s, crate::usage::now_ms())) else { return };
     if !due(last.as_ref().map(|(v, at)| (v == &snap, at.elapsed()))) {

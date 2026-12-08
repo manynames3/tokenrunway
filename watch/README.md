@@ -9,6 +9,6 @@ The Mac sends its readings to a small relay (`../relay/worker.js`, a Cloudflare 
 1. `brew install xcodegen`, then `xcodegen` in this folder. Open `TokenRunway.xcodeproj`.
 2. For both targets, Signing & Capabilities › Team: your Apple ID (Personal Team). If Xcode says the bundle id or app group is taken, change `dev.manynames3` to something of your own in `project.yml` and `Shared/Model.swift` and regenerate.
 3. Pick your watch as the run destination (the iPhone it's paired with must be plugged in or on the same Wi-Fi, with Developer Mode on for both) and Run.
-4. On the Mac: TokenRunway menu › Apple Watch sync. Type the 8-digit code into the watch app.
+4. On the Mac: TokenRunway menu › Apple Watch & iPhone sync. Type the 8-digit code into the watch app.
 
 A free Apple ID's install expires after 7 days; Run again from Xcode to renew it.

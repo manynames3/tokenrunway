@@ -36,14 +36,18 @@ fn load() -> State {
 }
 
 fn save(s: &State) {
-    let path = state_path();
+    write_private(&state_path(), s);
+}
+
+/// Saves a small settings file in the app's folder, readable only by this user.
+pub(crate) fn write_private(path: &std::path::Path, value: &impl serde::Serialize) {
     let _ = std::fs::create_dir_all(crate::auth::default_data_dir());
-    if let Ok(body) = serde_json::to_vec_pretty(s) {
-        let _ = std::fs::write(&path, body);
+    if let Ok(body) = serde_json::to_vec_pretty(value) {
+        let _ = std::fs::write(path, body);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         }
     }
 }
@@ -464,6 +468,32 @@ fn cards(snap: &Snapshot) -> Vec<Card> {
         });
     }
     out
+}
+
+/// What the watch gets through the relay: the same cards as the wall, as
+/// data. Resets are absolute times rounded to the minute, so the readings
+/// only differ when something really changed.
+pub(crate) fn watch_snapshot(snap: &Snapshot, now: i64) -> serde_json::Value {
+    let services: Vec<_> = cards(snap)
+        .iter()
+        .filter(|c| c.note.is_none())
+        .map(|c| {
+            let limits: Vec<_> = c
+                .limits
+                .iter()
+                .map(|l| {
+                    serde_json::json!({
+                        "label": l.label,
+                        "pct": l.pct.map(|p| p.round()),
+                        "reset_at": l.reset_ms.map(|r| (now + r) / 60_000 * 60_000),
+                        "window_ms": l.window_ms,
+                    })
+                })
+                .collect();
+            serde_json::json!({ "id": c.kind, "working": c.working, "stale": c.stale.is_some(), "limits": limits })
+        })
+        .collect();
+    serde_json::json!({ "services": services })
 }
 
 /// "5h", "Week" read as words in a sentence.

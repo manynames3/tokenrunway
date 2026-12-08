@@ -1,0 +1,52 @@
+# Generates TokenRunway.xcodeproj: `brew install xcodegen && xcodegen` in this folder.
+name: TokenRunway
+options:
+  bundleIdPrefix: dev.manynames3.tokenrunway
+  deploymentTarget:
+    watchOS: "10.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.10"
+    CODE_SIGN_STYLE: Automatic
+    # Set to your team in Xcode (Signing & Capabilities) the first time.
+    DEVELOPMENT_TEAM: ""
+targets:
+  TokenRunwayWatch:
+    type: application
+    platform: watchOS
+    sources: [App, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.manynames3.tokenrunway.watch
+        PRODUCT_NAME: TokenRunway
+        INFOPLIST_KEY_CFBundleDisplayName: TokenRunway
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/TokenRunway.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.manynames3.tokenrunway.watch]
+    dependencies:
+      - target: TokenRunwayWidgets
+  TokenRunwayWidgets:
+    type: app-extension
+    platform: watchOS
+    sources: [Widgets, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.manynames3.tokenrunway.watch.widgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: TokenRunway
+    info:
+      path: Widgets/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/Widgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.manynames3.tokenrunway.watch]

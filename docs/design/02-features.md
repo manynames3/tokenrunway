@@ -48,6 +48,12 @@ The menu leads with the limits, grouped under a header per service (Claude, Code
 
 The page answers one question from across the room, can I keep coding: a line across the top (**All clear**, **Watch your pace**, **Slow down**, or **out** with the wait and which service still has room), and a card per service led by the limit that stops you first. Each bar has a tick where an even spend would be by now; past it, the card says **ahead of pace** and when, at that rate, the limit runs out. A limit at 100% turns its card into a countdown to the reset. The page tints amber or red with the state, shows the pets in their mood (working, idle, on fire, tired when out, asleep when the reading is stale or signed out) and ends with the API-rate value. It is plain HTML and CSS that reloads every minute, with no JavaScript, so a decade-old Safari shows it.
 
+### Apple Watch
+
+**Apple Watch sync** in the menu sends the readings to a small relay that the watch app reads ([ADR-016](../decisions/ADR-016-apple-watch-reads-a-hosted-relay.md)). Switching it on shows an 8-digit code for 10 minutes to type on the watch; **New watch pairing code** makes another. The menu then says when it last sent. The Mac sends a change at most every 2 minutes, and a heartbeat every 15.
+
+The watch face (`watch/`) shows the limit that runs out first, with its service's pet in a ring, the reset time, and a chip for each other service. When that limit is out, the face counts down to its return and names the service with the most left. Swiping up lists every limit. Complications (circular, corner, inline, rectangular) show the same. The watch notifies at 75% and 90%, when a service runs out, and that it's back only once a fresh, lower reading shows it. When the Mac hasn't sent for 30 minutes, the watch says when it was last seen.
+
 ## Moods
 
 | | | |

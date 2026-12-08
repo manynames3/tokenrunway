@@ -1,12 +1,16 @@
 name: Assign PR to creator
 
+# pull_request, not pull_request_target: GitHub now blocks the latter on
+# public repositories by default. A same-repo PR still gets a write token.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened]
 
 jobs:
   assign_pr:
     name: Assign PR
+    # Dependabot's token is read-only, and its PRs need no assignee
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

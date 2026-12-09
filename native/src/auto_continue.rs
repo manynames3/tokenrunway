@@ -143,6 +143,13 @@ fn recovered_after(windows: &[Quota], failed_ms: i64, now: i64) -> bool {
         })
 }
 
+/// Any Claude limit (5-hour, weekly or a model's) at 100% in the reading.
+fn claude_out(snap: &Snapshot) -> bool {
+    snap.limits
+        .as_ref()
+        .is_some_and(|l| std::iter::once(l.session.pct).chain(std::iter::once(l.week.pct)).chain(l.scoped.iter().map(|s| s.pct)).any(|p| p >= 100.0))
+}
+
 /// A fresh account reading below the 5-hour, weekly and model limits: a
 /// "Try again" pressed now won't just stop again.
 fn claude_below_every_limit(snap: &Snapshot) -> bool {
@@ -525,6 +532,9 @@ pub fn spawn(shared: Shared) {
                 continue;
             }
             let Ok(snap) = shared.lock().map(|s| s.clone()) else { continue };
+            if prefs.retry_claude_app {
+                crate::platform::claude_retry::observe_out(claude_out(&snap));
+            }
             if prefs.retry_claude_app && claude_below_every_limit(&snap) {
                 let n = crate::platform::claude_retry::retry_now();
                 if n > 0 {

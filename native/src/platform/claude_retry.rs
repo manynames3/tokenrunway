@@ -4,6 +4,10 @@
 // "usage limit" notice and pressed in place, without moving the mouse,
 // bringing Claude forward or typing. Needs Accessibility permission.
 //
+// The app only loads the open chat, so after a limit ran out it also sweeps
+// the recent chats in the sidebar, once you've been away for a few minutes:
+// it opens each, retries it if it stopped, then goes back to your chat.
+//
 // shortcut: matches the app's English labels ("Try again", "usage limit");
 // a renamed button or another UI language needs new labels here.
 
@@ -18,6 +22,10 @@ const NOTICE: &str = "usage limit";
 /// Don't press more often than this, so a retry that hits the limit again
 /// can't loop.
 const GAP: Duration = Duration::from_secs(5 * 60);
+/// The sweep switches chats, so it waits for this long without input.
+const IDLE_SECS: f64 = 180.0;
+/// How many recent chats in the sidebar the sweep opens.
+const SWEEP_CHATS: usize = 15;
 
 #[derive(Clone, Default)]
 pub struct Status {
@@ -28,6 +36,16 @@ pub struct Status {
 
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
+/// A Claude limit ran out since the last sweep, so stopped chats may be
+/// waiting in the sidebar.
+static SWEEP_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called with each Claude reading: true when a limit is at 100%.
+pub fn observe_out(out: bool) {
+    if out {
+        SWEEP_OWED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
 
 pub fn status() -> Status {
     STATUS.lock().ok().and_then(|s| s.clone()).unwrap_or_default()
@@ -70,7 +88,15 @@ pub fn retry_now() -> usize {
         return 0;
     }
     set(|s| s.needs_permission = false);
-    let n = mac::press_retries();
+    let mut n = mac::press_retries();
+    // the other chats, only after a limit ran out and while you're away
+    if SWEEP_OWED.load(std::sync::atomic::Ordering::Relaxed)
+        && mac::idle_secs() >= IDLE_SECS
+        && let Some(swept) = mac::sweep(SWEEP_CHATS, || mac::idle_secs() >= IDLE_SECS)
+    {
+        n += swept;
+        SWEEP_OWED.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
     if n > 0 {
         set(|s| s.pressed = Some((Instant::now(), n)));
     }
@@ -107,6 +133,8 @@ mod mac {
         fn CFArrayGetValueAtIndex(a: CFTypeRef, i: isize) -> CFTypeRef;
         fn CFStringCreateWithBytes(alloc: CFTypeRef, bytes: *const u8, len: isize, encoding: u32, external: bool) -> CFStringRef;
         fn CFStringGetCString(s: CFStringRef, buf: *mut u8, size: isize, encoding: u32) -> bool;
+        fn CFURLGetTypeID() -> usize;
+        fn CFURLGetString(url: CFTypeRef) -> CFStringRef;
         fn CFDictionaryCreate(
             alloc: CFTypeRef,
             keys: *const CFTypeRef,
@@ -118,6 +146,11 @@ mod mac {
         static kCFBooleanTrue: CFTypeRef;
         static kCFTypeDictionaryKeyCallBacks: c_void;
         static kCFTypeDictionaryValueCallBacks: c_void;
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
     }
 
     const UTF8: u32 = 0x0800_0100;
@@ -140,7 +173,14 @@ mod mac {
     }
 
     fn to_string(v: CFTypeRef) -> Option<String> {
-        if v.is_null() || unsafe { CFGetTypeID(v) != CFStringGetTypeID() } {
+        if v.is_null() {
+            return None;
+        }
+        // links and web areas give a URL, not a string
+        if unsafe { CFGetTypeID(v) == CFURLGetTypeID() } {
+            return to_string(unsafe { CFURLGetString(v) });
+        }
+        if unsafe { CFGetTypeID(v) != CFStringGetTypeID() } {
             return None;
         }
         let mut buf = vec![0u8; 8192];
@@ -234,13 +274,26 @@ mod mac {
         false
     }
 
-    pub fn press_retries() -> usize {
-        let Some(pid) = claude_pid() else { return 0 };
+    /// Seconds since the last keyboard or mouse input.
+    pub fn idle_secs() -> f64 {
+        // HID system state, any input event type
+        unsafe { CGEventSourceSecondsSinceLastEventType(1, u32::MAX) }
+    }
+
+    /// The Claude app, with its accessibility tree switched on.
+    fn claude_app() -> Option<Owned> {
+        let pid = claude_pid()?;
         let app = Owned(unsafe { AXUIElementCreateApplication(pid) });
         // Electron only builds its accessibility tree when asked to.
         let key = cfstr("AXManualAccessibility");
         unsafe { AXUIElementSetAttributeValue(app.0, key.0, kCFBooleanTrue) };
-        let mut stack: Vec<(Owned, usize)> = children(app.0).into_iter().map(|c| (c, 0)).collect();
+        Some(app)
+    }
+
+    /// Elements under `root` that `want` picks, in document order. A picked
+    /// element's own children aren't searched.
+    fn find(root: AXUIElementRef, want: &dyn Fn(AXUIElementRef) -> bool) -> Vec<Owned> {
+        let mut stack: Vec<(Owned, usize)> = children(root).into_iter().rev().map(|c| (c, 0)).collect();
         let mut found = vec![];
         let mut seen = 0;
         while let Some((el, depth)) = stack.pop() {
@@ -248,19 +301,86 @@ mod mac {
             if seen > MAX_NODES {
                 break;
             }
-            if text(el.0, "AXRole").as_deref() == Some("AXButton") {
-                let label = text(el.0, "AXTitle").filter(|t| !t.is_empty()).or_else(|| text(el.0, "AXDescription")).unwrap_or_default();
-                if super::is_retry_button(&label) {
-                    found.push(el);
-                    continue;
-                }
+            if want(el.0) {
+                found.push(el);
+                continue;
             }
             if depth < MAX_DEPTH {
-                stack.extend(children(el.0).into_iter().map(|c| (c, depth + 1)));
+                stack.extend(children(el.0).into_iter().rev().map(|c| (c, depth + 1)));
             }
         }
+        found
+    }
+
+    fn role(el: AXUIElementRef) -> Option<String> {
+        text(el, "AXRole")
+    }
+
+    fn retry_buttons(root: AXUIElementRef) -> Vec<Owned> {
+        find(root, &|el| {
+            role(el).as_deref() == Some("AXButton")
+                && super::is_retry_button(&text(el, "AXTitle").filter(|t| !t.is_empty()).or_else(|| text(el, "AXDescription")).unwrap_or_default())
+        })
+    }
+
+    /// Presses the limit-stopped "Try again" buttons under `root`.
+    fn press_in(root: AXUIElementRef) -> usize {
         let press = cfstr("AXPress");
-        found.iter().filter(|b| next_to_limit_notice(b.0)).filter(|b| unsafe { AXUIElementPerformAction(b.0, press.0) } == 0).count()
+        retry_buttons(root).iter().filter(|b| next_to_limit_notice(b.0)).filter(|b| unsafe { AXUIElementPerformAction(b.0, press.0) } == 0).count()
+    }
+
+    pub fn press_retries() -> usize {
+        claude_app().map(|app| press_in(app.0)).unwrap_or(0)
+    }
+
+    /// The chat links in the window's sidebar, top first, by URL.
+    fn chat_links(window: AXUIElementRef) -> Vec<(String, Owned)> {
+        find(window, &|el| role(el).as_deref() == Some("AXLink") && text(el, "AXURL").is_some_and(|u| u.contains("/chat/")))
+            .into_iter()
+            .filter_map(|l| Some((text(l.0, "AXURL")?, l)))
+            .collect()
+    }
+
+    /// The URL of the chat the window shows.
+    fn open_url(window: AXUIElementRef) -> Option<String> {
+        let area = find(window, &|el| role(el).as_deref() == Some("AXWebArea")).into_iter().next()?;
+        text(area.0, "AXURL")
+    }
+
+    fn open(window: AXUIElementRef, url: &str) -> bool {
+        let press = cfstr("AXPress");
+        chat_links(window).into_iter().find(|(u, _)| u == url).is_some_and(|(_, l)| unsafe { AXUIElementPerformAction(l.0, press.0) } == 0)
+    }
+
+    /// Opens each of the first `max` chats in the sidebar, retries it if a
+    /// limit stopped it, and goes back to the chat that was open. Stops early
+    /// when `still_away` turns false. None if there was nothing to sweep.
+    pub fn sweep(max: usize, still_away: impl Fn() -> bool) -> Option<usize> {
+        let app = claude_app()?;
+        let window = attr(app.0, "AXMainWindow");
+        if window.0.is_null() {
+            return None;
+        }
+        let home = open_url(window.0);
+        let urls: Vec<String> = chat_links(window.0).into_iter().map(|(u, _)| u).take(max).collect();
+        if urls.is_empty() {
+            return None;
+        }
+        let mut pressed = 0;
+        for url in urls.iter().filter(|u| Some(*u) != home.as_ref()) {
+            if !still_away() {
+                break;
+            }
+            if open(window.0, url) {
+                // give the chat time to load its messages
+                std::thread::sleep(std::time::Duration::from_millis(3000));
+                pressed += press_in(window.0);
+            }
+        }
+        if let Some(home) = home {
+            open(window.0, &home);
+        }
+        Some(pressed)
     }
 }
 
@@ -271,6 +391,12 @@ mod mac {
     }
     pub fn press_retries() -> usize {
         0
+    }
+    pub fn idle_secs() -> f64 {
+        0.0
+    }
+    pub fn sweep(_max: usize, _still_away: impl Fn() -> bool) -> Option<usize> {
+        None
     }
 }
 

@@ -22,6 +22,20 @@ pub enum TrayEvent {
 /// A switch in the menu with its status lines: the wall display (while on,
 /// the address to open, or why it couldn't start) and Apple Watch sync
 /// (the pairing code, or why it failed).
+/// The menu's "resume after usage resets" switches, mirroring Settings ›
+/// Resume, with a line for anything worth knowing (a resume sent or failed).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ResumeMenu {
+    pub claude: bool,
+    pub codex: bool,
+    pub lines: Vec<String>,
+}
+
+/// Set when a resume switch was flipped from the menu, for the app to reload
+/// its prefs: the menu's handler saves them itself, since a hidden window
+/// gets no frame to do it.
+pub static RESUME_CHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WallMenu {
     pub on: bool,
@@ -39,6 +53,7 @@ pub struct Tray {
     details: Vec<String>,
     wall_menu: WallMenu,
     watch_menu: WallMenu,
+    resume_menu: ResumeMenu,
     /// when the menu was last rebuilt, to cap how often it can be
     built: Option<std::time::Instant>,
     events: Arc<Mutex<Vec<TrayEvent>>>,
@@ -54,6 +69,8 @@ const COPY: &str = "tokenrunway.copy";
 const QUIT: &str = "tokenrunway.quit";
 const WATCH: &str = "tokenrunway.watch";
 const WATCH_CODE: &str = "tokenrunway.watch-code";
+const RESUME_CLAUDE: &str = "tokenrunway.resume-claude";
+const RESUME_CODEX: &str = "tokenrunway.resume-codex";
 
 /// The least time between two rebuilds of the menu. A row that changes on
 /// every frame, from any cause, then costs a rebuild every few seconds
@@ -234,7 +251,7 @@ fn row_item(row: &Row) -> Option<MenuItem> {
 }
 
 // the menu: the limit rows (read-only), the fine print, then the actions
-fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMenu) -> Option<Menu> {
+fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMenu, resume: &ResumeMenu) -> Option<Menu> {
     let menu = Menu::new();
     for r in rows {
         if let Some(item) = row_item(r) {
@@ -257,6 +274,15 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMen
     }
     let (open, floating) = (MenuItem::with_id(OPEN, "Open TokenRunway", true, None), MenuItem::with_id(FLOATING, "Floating only", true, None));
     menu.append_items(&[&open, &floating, &PredefinedMenuItem::separator()]).ok()?;
+    menu.append(&CheckMenuItem::with_id(RESUME_CLAUDE, "Resume Claude Code after reset", true, resume.claude, None)).ok()?;
+    menu.append(&CheckMenuItem::with_id(RESUME_CODEX, "Resume Codex after reset", true, resume.codex, None)).ok()?;
+    for l in &resume.lines {
+        let item = status_item(l);
+        #[cfg(target_os = "macos")]
+        item.set_attributed_title(Some(&styled_title(l, Ink::Secondary, false)));
+        menu.append(&item).ok()?;
+    }
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
     menu.append(&CheckMenuItem::with_id(WALL, "Wall display (iPad, other screens)", true, wall.on, None)).ok()?;
     for l in &wall.lines {
         let item = status_item(l);
@@ -264,7 +290,7 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMen
         item.set_attributed_title(Some(&styled_title(l, Ink::Secondary, false)));
         menu.append(&item).ok()?;
     }
-    menu.append(&CheckMenuItem::with_id(WATCH, "Apple Watch & iPhone sync", true, watch.on, None)).ok()?;
+    menu.append(&CheckMenuItem::with_id(WATCH, "Apple Watch && iPhone sync", true, watch.on, None)).ok()?;
     for l in &watch.lines {
         let item = status_item(l);
         #[cfg(target_os = "macos")]
@@ -300,7 +326,7 @@ impl Tray {
     /// Put the icon in the menu bar. Call on the main thread.
     pub fn new(ctx: &Context) -> Option<Self> {
         let events: Arc<Mutex<Vec<TrayEvent>>> = Arc::default();
-        let menu = build_menu(&[], &[], &WallMenu::default(), &WallMenu::default())?;
+        let menu = build_menu(&[], &[], &WallMenu::default(), &WallMenu::default(), &ResumeMenu::default())?;
         let builder = TrayIconBuilder::new();
         // macOS tints a template icon for the menu bar's theme
         #[cfg(target_os = "macos")]
@@ -324,6 +350,18 @@ impl Tray {
                 QUIT => std::process::exit(0),
                 // handled here, not in a frame: a hidden window gets none,
                 // and the server needs no window to start or stop
+                RESUME_CLAUDE | RESUME_CODEX => {
+                    let mut p = crate::prefs::Prefs::load();
+                    if e.id.as_ref() == RESUME_CLAUDE {
+                        p.resume_claude = !p.resume_claude;
+                    } else {
+                        p.resume_codex = !p.resume_codex;
+                    }
+                    p.save();
+                    RESUME_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+                    c.request_repaint();
+                    return;
+                }
                 WALL | COPY | WATCH | WATCH_CODE => {
                     match e.id.as_ref() {
                         WALL => crate::web::toggle(),
@@ -351,6 +389,7 @@ impl Tray {
             details: vec![],
             wall_menu: WallMenu::default(),
             watch_menu: WallMenu::default(),
+            resume_menu: ResumeMenu::default(),
             built: None,
             events,
         })
@@ -359,19 +398,21 @@ impl Tray {
     /// The rows at the top of the menu and the fine print under Details;
     /// rebuilt only when what they show changes, and at most every few
     /// seconds (the wall display's switch answers at once).
-    pub fn set_rows(&mut self, rows: Vec<Row>, details: Vec<String>, wall: WallMenu, watch: WallMenu) {
-        if rows == self.rows && details == self.details && wall == self.wall_menu && watch == self.watch_menu {
+    pub fn set_rows(&mut self, rows: Vec<Row>, details: Vec<String>, wall: WallMenu, watch: WallMenu, resume: ResumeMenu) {
+        if rows == self.rows && details == self.details && wall == self.wall_menu && watch == self.watch_menu && resume == self.resume_menu {
             return;
         }
-        if !should_rebuild(self.built.map(|t| t.elapsed()), wall != self.wall_menu || watch != self.watch_menu) {
+        let switched = wall != self.wall_menu || watch != self.watch_menu || resume != self.resume_menu;
+        if !should_rebuild(self.built.map(|t| t.elapsed()), switched) {
             return;
         }
-        if let Some(menu) = build_menu(&rows, &details, &wall, &watch) {
+        if let Some(menu) = build_menu(&rows, &details, &wall, &watch, &resume) {
             self.icon.set_menu(Some(Box::new(menu)));
             self.rows = rows;
             self.details = details;
             self.wall_menu = wall;
             self.watch_menu = watch;
+            self.resume_menu = resume;
             self.built = Some(std::time::Instant::now());
         }
     }

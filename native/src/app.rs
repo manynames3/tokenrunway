@@ -581,7 +581,22 @@ impl App {
             details.push("Estimate from local logs; not subscription spend or purchased credits".into());
         }
         details.push("Remaining reset credits are not reported by providers".into());
-        tray.set_rows(rows, details, crate::web::menu(), crate::relay::menu());
+        if crate::platform::tray::RESUME_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            let disk = crate::prefs::Prefs::load();
+            (self.prefs.resume_claude, self.prefs.resume_codex) = (disk.resume_claude, disk.resume_codex);
+            (self.draft.resume_claude, self.draft.resume_codex) = (disk.resume_claude, disk.resume_codex);
+        }
+        // the resume switches' status, only when it says something happened
+        let quiet = ["Off", "No eligible usage-paused chats", "Checking local sessions..."];
+        let resume_lines = [("Claude Code", "claude", self.prefs.resume_claude), ("Codex", "codex", self.prefs.resume_codex)]
+            .into_iter()
+            .filter(|(_, _, on)| *on)
+            .map(|(name, id, _)| (name, crate::auto_continue::status_label(id)))
+            .filter(|(_, status)| !quiet.contains(status))
+            .map(|(name, status)| format!("{name}: {status}"))
+            .collect();
+        let resume = crate::platform::tray::ResumeMenu { claude: self.prefs.resume_claude, codex: self.prefs.resume_codex, lines: resume_lines };
+        tray.set_rows(rows, details, crate::web::menu(), crate::relay::menu(), resume);
         let events = tray.take_events();
         let icon = tray.rect();
         for e in events {

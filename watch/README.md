@@ -15,3 +15,7 @@ The Mac sends its readings to a small relay (`../relay/worker.js`, a Cloudflare 
 5. On the Mac: TokenRunway menu › Apple Watch & iPhone sync. The code shows in the menu and as a notification; type it into the app. Each device pairs with its own code (**New pairing code** makes another).
 
 A free Apple ID's install expires after 7 days; Run again from Xcode to renew it.
+
+## Siri
+
+Ask "Hey Siri, how much TokenRunway is left?" (or "TokenRunway limits") on the watch or iPhone, and it says what's left on Claude's and Codex's tightest limits and when they reset. It's also in the Shortcuts app as **Limits left**.

@@ -40,7 +40,11 @@ fn status_cell(provider: &str) -> &'static AtomicU8 {
     if provider == "codex" { &CODEX_STATUS } else { &CLAUDE_STATUS }
 }
 fn set_status(provider: &str, value: u8) {
-    status_cell(provider).store(value, Ordering::Relaxed);
+    let before = status_cell(provider).swap(value, Ordering::Relaxed);
+    // a timeline in auto-continue.log of why a resume did or didn't happen
+    if before != value && before != 0 && value != OFF {
+        note(&format!("{provider}: {}", status_label(provider)));
+    }
 }
 pub fn status_label(provider: &str) -> &'static str {
     match status_cell(provider).load(Ordering::Relaxed) {
@@ -226,6 +230,13 @@ fn quota_error(s: &str) -> bool {
 }
 
 fn claude_error_reset_ms(v: &Value) -> Option<i64> {
+    // Claude Code's text form: "Claude AI usage limit reached|1757718000"
+    let text = v["message"].to_string();
+    if let Some(secs) = text.split('|').nth(1).map(|t| t.chars().take_while(char::is_ascii_digit).collect::<String>()).and_then(|d| d.parse::<i64>().ok())
+        && secs > 1_000_000_000
+    {
+        return Some(secs * 1000);
+    }
     let reset = v
         .pointer("/apiErrorParams/rate_limit_info/resetsAt")
         .and_then(Value::as_i64)
@@ -250,6 +261,11 @@ fn claude_ready(snap: &Snapshot, session: &Paused, now: i64) -> bool {
     if !snap.connected || age > FRESH_READING_AGE {
         return false;
     }
+    // Many limit messages carry no reset time; then a later account window
+    // that started after the failure, read below the limit, is the proof.
+    if session.reset_at_ms.is_none() {
+        return recovered_after(&claude_windows(snap, now), session.failed_ms, now);
+    }
     claude_ready_after_error(session, now - age, limits.session.pct, limits.week.pct, now)
 }
 
@@ -273,6 +289,22 @@ fn claude_error_entry(v: &Value) -> bool {
 
 /// Only a *terminal*, explicit API-limit failure qualifies; a user asking
 /// about rate limits or a completed Claude response must never qualify.
+/// Lines Claude Code writes that aren't a turn: slash commands and their
+/// output (/usage, /rate-limit-options, /exit), meta notes and its own
+/// synthetic replies. They can follow a limit stop without ending it.
+fn bookkeeping(v: &Value) -> bool {
+    if v["isMeta"].as_bool() == Some(true) || v["isCompactSummary"].as_bool() == Some(true) {
+        return true;
+    }
+    if v["message"]["model"].as_str() == Some("<synthetic>") {
+        return true;
+    }
+    let content = &v["message"]["content"];
+    let text = content.as_str().map(str::to_string).or_else(|| content[0]["text"].as_str().map(str::to_string)).unwrap_or_default();
+    let t = text.trim_start();
+    t.starts_with("<command-") || t.starts_with("<local-command") || t.starts_with("[Request interrupted")
+}
+
 fn claude_paused_file(path: &Path, now: i64) -> Option<Paused> {
     let id = path.file_stem()?.to_str()?.to_string();
     if !valid_id(&id) {
@@ -314,7 +346,7 @@ fn claude_paused_file(path: &Path, now: i64) -> Option<Paused> {
                 quota_error_found = true;
                 error_at = Some(ts);
                 reset_at_ms = claude_error_reset_ms(&v);
-            } else if kind == "user" || kind == "assistant" {
+            } else if (kind == "user" || kind == "assistant") && !bookkeeping(&v) {
                 // The latest completed turn was not paused by the limit.
                 return None;
             } else {
@@ -397,11 +429,11 @@ fn dispatch(provider: &str, session: &Paused) -> bool {
         // Auto mode applies Claude Code's action classifier to unattended tool
         // requests. Never bypass permissions. If something still requires
         // manual approval, --permission-prompts none denies rather than hangs.
-        cmd.args(["-p", "--resume", &session.id, "--max-turns", "20",
+        cmd.args(["-p", "--resume", &session.id, "--max-turns", "80",
             "--permission-mode", "auto", "--permission-prompts", "none",
             "Continue the unfinished work after the usage reset. Inspect the current project state and retry only incomplete background tasks; do not repeat completed changes."]);
     } else {
-        cmd.args(["exec", "--sandbox", "workspace-write", "-C"]);
+        cmd.args(["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-C"]);
         cmd.arg(&session.cwd);
         cmd.args(["resume", &session.id, "Continue where you left off."]);
     }
@@ -627,6 +659,25 @@ mod tests {
         assert!(!claude_ready_after_error(&s, n - 180_000, 0.0, 84.0, n));
         assert!(!claude_ready_after_error(&s, n - 60_000, 0.0, 100.0, n));
         assert!(!claude_ready_after_error(&Paused { reset_at_ms: None, ..s }, n - 60_000, 0.0, 84.0, n));
+    }
+
+    #[test]
+    fn a_stop_followed_by_commands_and_synthetic_replies_is_still_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("11111111-2222-3333-4444-555555555555.jsonl");
+        let cwd = dir.path().to_str().unwrap();
+        let ts = chrono::Utc::now().to_rfc3339();
+        let entries = [
+            serde_json::json!({"type":"user","cwd":cwd,"message":{"content":"Build the thing"},"timestamp":ts}),
+            serde_json::json!({"type":"assistant","isApiErrorMessage":true,"timestamp":ts,
+                "message":{"model":"<synthetic>","content":[{"type":"text","text":"Claude AI usage limit reached|1794627600"}]}}),
+            serde_json::json!({"type":"user","isMeta":true,"message":{"content":"Caveat: local commands"},"timestamp":ts}),
+            serde_json::json!({"type":"user","message":{"content":"<command-name>/rate-limit-options</command-name>"},"timestamp":ts}),
+            serde_json::json!({"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"No response requested."}]},"timestamp":ts}),
+        ];
+        std::fs::write(&path, entries.iter().map(|e| format!("{e}\n")).collect::<String>()).unwrap();
+        let p = claude_paused_file(&path, now_ms()).expect("still paused by the limit");
+        assert_eq!(p.reset_at_ms, Some(1_794_627_600_000));
     }
 
     #[test]

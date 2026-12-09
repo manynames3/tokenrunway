@@ -30,6 +30,7 @@ pub enum TrayEvent {
 pub struct ResumeMenu {
     pub claude: bool,
     pub codex: bool,
+    pub claude_app: bool,
     pub lines: Vec<String>,
 }
 
@@ -74,6 +75,7 @@ const WATCH_CODE: &str = "tokenrunway.watch-code";
 const SIGN_IN: &str = "tokenrunway.sign-in";
 const RESUME_CLAUDE: &str = "tokenrunway.resume-claude";
 const RESUME_CODEX: &str = "tokenrunway.resume-codex";
+const RETRY_CLAUDE_APP: &str = "tokenrunway.retry-claude-app";
 
 /// The least time between two rebuilds of the menu. A row that changes on
 /// every frame, from any cause, then costs a rebuild every few seconds
@@ -284,6 +286,7 @@ fn build_menu(rows: &[Row], details: &[String], wall: &WallMenu, watch: &WallMen
     menu.append_items(&[&open, &floating, &PredefinedMenuItem::separator()]).ok()?;
     menu.append(&CheckMenuItem::with_id(RESUME_CLAUDE, "Resume Claude Code after reset", true, resume.claude, None)).ok()?;
     menu.append(&CheckMenuItem::with_id(RESUME_CODEX, "Resume Codex after reset", true, resume.codex, None)).ok()?;
+    menu.append(&CheckMenuItem::with_id(RETRY_CLAUDE_APP, "Retry Claude app chats after reset", true, resume.claude_app, None)).ok()?;
     for l in &resume.lines {
         let item = status_item(l);
         #[cfg(target_os = "macos")]
@@ -359,12 +362,17 @@ impl Tray {
                 QUIT => std::process::exit(0),
                 // handled here, not in a frame: a hidden window gets none,
                 // and the server needs no window to start or stop
-                RESUME_CLAUDE | RESUME_CODEX => {
+                RESUME_CLAUDE | RESUME_CODEX | RETRY_CLAUDE_APP => {
                     let mut p = crate::prefs::Prefs::load();
-                    if e.id.as_ref() == RESUME_CLAUDE {
-                        p.resume_claude = !p.resume_claude;
-                    } else {
-                        p.resume_codex = !p.resume_codex;
+                    match e.id.as_ref() {
+                        RESUME_CLAUDE => p.resume_claude = !p.resume_claude,
+                        RESUME_CODEX => p.resume_codex = !p.resume_codex,
+                        _ => {
+                            p.retry_claude_app = !p.retry_claude_app;
+                            if p.retry_claude_app {
+                                crate::platform::claude_retry::ask_permission();
+                            }
+                        }
                     }
                     p.save();
                     RESUME_CHANGED.store(true, std::sync::atomic::Ordering::Relaxed);

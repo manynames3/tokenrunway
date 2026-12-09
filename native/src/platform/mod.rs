@@ -1,5 +1,6 @@
 // What the OS has to answer: where the cursor is when the window can't see it.
 
+pub mod claude_retry;
 pub mod cursor;
 pub mod leftovers;
 pub mod login;

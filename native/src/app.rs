@@ -507,7 +507,7 @@ impl App {
         // the fine print, kept under Details so the menu stays short
         let mut details: Vec<String> = vec![];
         if snap.loaded && !snap.connected {
-            rows.push(Row::Text("Signed out · Open TokenRunway › Settings to sign in".into()));
+            rows.push(Row::SignIn("Signed out · Sign in…".into()));
         } else {
             rows.push(meter("Claude", "5h", session.map(|s| s.0), session.and_then(|s| s.1), true));
         }
@@ -612,6 +612,18 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 TrayEvent::Open => self.open_popover(ctx, icon),
+                TrayEvent::SignIn => {
+                    if self.prefs.menu_bar_alongside || !self.prefs.menu_bar {
+                        self.show(ctx, true);
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    } else {
+                        self.open_popover(ctx, icon);
+                    }
+                    self.draft = self.prefs.clone();
+                    self.view.settings = Some(settings::Tab::Accounts);
+                    self.view.pet_picker = false;
+                    self.view.account_menu = false;
+                }
                 TrayEvent::Floating => {
                     self.prefs.menu_bar = false;
                     self.prefs.menu_bar_alongside = false;

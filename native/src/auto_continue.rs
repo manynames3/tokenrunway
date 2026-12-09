@@ -143,6 +143,18 @@ fn recovered_after(windows: &[Quota], failed_ms: i64, now: i64) -> bool {
         })
 }
 
+/// A fresh account reading below the 5-hour, weekly and model limits: a
+/// "Try again" pressed now won't just stop again.
+fn claude_below_every_limit(snap: &Snapshot) -> bool {
+    let (Some(l), Some(at)) = (&snap.limits, snap.limits_at) else { return false };
+    snap.connected
+        && (at.elapsed().as_millis() as i64) <= FRESH_READING_AGE
+        && std::iter::once(l.session.pct)
+            .chain(std::iter::once(l.week.pct))
+            .chain(l.scoped.iter().map(|s| s.pct))
+            .all(|p| p.is_finite() && (0.0..100.0).contains(&p))
+}
+
 fn claude_windows(snap: &Snapshot, now: i64) -> Vec<Quota> {
     let (Some(limits), Some(at)) = (&snap.limits, snap.limits_at) else { return vec![] };
     if !snap.connected || at.elapsed().as_millis() > FRESH_READING_AGE as u128 {
@@ -509,10 +521,16 @@ pub fn spawn(shared: Shared) {
             if !prefs.resume_codex {
                 set_status("codex", OFF);
             }
-            if !prefs.resume_claude && !prefs.resume_codex {
+            if !prefs.resume_claude && !prefs.resume_codex && !prefs.retry_claude_app {
                 continue;
             }
             let Ok(snap) = shared.lock().map(|s| s.clone()) else { continue };
+            if prefs.retry_claude_app && claude_below_every_limit(&snap) {
+                let n = crate::platform::claude_retry::retry_now();
+                if n > 0 {
+                    note(&format!("claude app: pressed Try again on {n} limit-stopped chat(s)"));
+                }
+            }
             if snap.seq == last_seq {
                 continue;
             }

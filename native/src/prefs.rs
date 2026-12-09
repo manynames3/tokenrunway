@@ -26,6 +26,8 @@ pub struct Prefs {
     pub resume_claude: bool,
     /// Opt-in automatic continuation for usage-paused Codex sessions.
     pub resume_codex: bool,
+    /// Opt-in: press "Try again" on limit-stopped chats in the Claude app.
+    pub retry_claude_app: bool,
     /// the widget's scale, 100-200 %
     pub zoom: i32,
     /// the speech bubble (on unless turned off)
@@ -52,6 +54,7 @@ impl Default for Prefs {
             cursor: false,
             resume_claude: false,
             resume_codex: false,
+            retry_claude_app: false,
             zoom: 100,
             talk: true,
             sound: false,
@@ -86,6 +89,7 @@ impl Prefs {
             cursor: v.pointer("/cursor/enabled").and_then(Value::as_bool).unwrap_or(false),
             resume_claude: v.pointer("/autoContinue/claude").and_then(Value::as_bool).unwrap_or(false),
             resume_codex: v.pointer("/autoContinue/codex").and_then(Value::as_bool).unwrap_or(false),
+            retry_claude_app: v.pointer("/autoContinue/claudeApp").and_then(Value::as_bool).unwrap_or(false),
             talk: v["talk"].as_bool() != Some(false),
             pet: v["pet"].as_str().unwrap_or(crate::components::skins::DEFAULT).to_string(),
             sound: v["sound"].as_bool().unwrap_or(false),
@@ -137,6 +141,7 @@ impl Prefs {
         }
         v["autoContinue"]["claude"] = json!(self.resume_claude);
         v["autoContinue"]["codex"] = json!(self.resume_codex);
+        v["autoContinue"]["claudeApp"] = json!(self.retry_claude_app);
         for (key, on) in [("codex", self.codex), ("cursor", self.cursor)] {
             if !v[key].is_object() {
                 v[key] = json!({});
@@ -176,6 +181,7 @@ mod tests {
                 cursor: false,
                 resume_claude: false,
                 resume_codex: false,
+                retry_claude_app: false,
                 zoom: 100,
                 talk: true,
                 sound: false,

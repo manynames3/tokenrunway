@@ -113,7 +113,7 @@ impl State {
 
 /// The token went dead: otherwise the widget would quietly fall back.
 pub fn auth_lost() -> Note {
-    Note { title: "Clauddy lost access to your usage".into(), body: "open Settings to reconnect".into(), sound: false }
+    Note { title: "TokenRunway lost access to your Claude usage".into(), body: "Open Settings › Accounts to sign in again.".into(), sound: false }
 }
 
 // the alert's second line: the reset, and for the session how long is left

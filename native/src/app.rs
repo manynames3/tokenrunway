@@ -506,7 +506,11 @@ impl App {
         let mut rows = vec![Row::Header("Claude".into())];
         // the fine print, kept under Details so the menu stays short
         let mut details: Vec<String> = vec![];
-        rows.push(meter("Claude", "5h", session.map(|s| s.0), session.and_then(|s| s.1), true));
+        if snap.loaded && !snap.connected {
+            rows.push(Row::Text("Signed out · Open TokenRunway › Settings to sign in".into()));
+        } else {
+            rows.push(meter("Claude", "5h", session.map(|s| s.0), session.and_then(|s| s.1), true));
+        }
         if let Some(l) = &snap.limits {
             let week = live(&l.week, snap.limits_at);
             rows.push(meter("Claude", "Week", week.map(|w| w.0), week.and_then(|w| w.1), false));

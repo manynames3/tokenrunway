@@ -100,7 +100,7 @@ pub fn provider_mood(f: &Frame, provider: Provider) -> Mood {
     }
 }
 
-fn draw_window(p: &eframe::egui::Painter, left: f32, right: f32, top: f32, label: &str, value: (Option<f64>, Option<i64>), provider: Provider) {
+fn draw_window(p: &eframe::egui::Painter, left: f32, right: f32, top: f32, label: &str, value: (Option<f64>, Option<i64>), provider: Provider, missing: &str) {
     let (pct, reset) = value;
     let at = top + 8.0;
     p.text(Pos2::new(left + 5.0, at), Align2::LEFT_CENTER, label, FontId::proportional(text::SMALL), color::FG_LABEL);
@@ -110,7 +110,7 @@ fn draw_window(p: &eframe::egui::Painter, left: f32, right: f32, top: f32, label
     let time = match (pct, reset) {
         (Some(_), Some(ms)) => format!("reset in {}", countdown(ms)),
         (Some(_), None) => "reset unknown".to_string(),
-        (None, _) => "awaiting reading".to_string(),
+        (None, _) => missing.to_string(),
     };
     p.text(Pos2::new(right, at), Align2::RIGHT_CENTER, time, FontId::proportional(text::SMALL), color::FG_SUB);
     let track = Rect::from_min_size(Pos2::new(left + 5.0, top + 20.0), Vec2::new(right - left - 5.0, 3.0));
@@ -190,8 +190,10 @@ pub fn draw(ui: &Ui, ctx: &Context, f: &Frame) -> Vec<Action> {
 
         let rows = windows(f, provider);
         let names = if provider == Provider::Cursor { ["Plan", "API"] } else { ["5h", "Week"] };
-        draw_window(p, left, right, y + 19.0, names[0], rows[0], provider);
-        draw_window(p, left, right, y + 47.0, names[1], rows[1], provider);
+        // a lost sign-in looks like a missing reading: say which it is
+        let missing = if provider == Provider::Claude && f.snap.loaded && !f.snap.connected { "signed out · Settings" } else { "awaiting reading" };
+        draw_window(p, left, right, y + 19.0, names[0], rows[0], provider, missing);
+        draw_window(p, left, right, y + 47.0, names[1], rows[1], provider, missing);
         if provider != Provider::Cursor
             && let Some(count) = crate::format::projected_five_hour_resets(rows[0].1, rows[1].1)
         {

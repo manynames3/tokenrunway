@@ -17,6 +17,8 @@ static ICON: &[u8] = include_bytes!("../../assets/tray-template.png");
 pub enum TrayEvent {
     Open,
     Floating,
+    /// open the window on Settings › Accounts
+    SignIn,
 }
 
 /// A switch in the menu with its status lines: the wall display (while on,
@@ -69,6 +71,7 @@ const COPY: &str = "tokenrunway.copy";
 const QUIT: &str = "tokenrunway.quit";
 const WATCH: &str = "tokenrunway.watch";
 const WATCH_CODE: &str = "tokenrunway.watch-code";
+const SIGN_IN: &str = "tokenrunway.sign-in";
 const RESUME_CLAUDE: &str = "tokenrunway.resume-claude";
 const RESUME_CODEX: &str = "tokenrunway.resume-codex";
 
@@ -108,6 +111,8 @@ pub enum Row {
     Meter { group: String, label: String, pct: Option<f64>, clock: Option<String>, left: Option<String>, tone: Tone },
     /// Anything else, shown as is.
     Text(String),
+    /// A line that opens Settings › Accounts when clicked ("Signed out").
+    SignIn(String),
 }
 
 impl Row {
@@ -133,7 +138,7 @@ impl Row {
     pub fn plain(&self) -> Option<String> {
         match self {
             Row::Header(_) => None,
-            Row::Text(t) => Some(t.clone()),
+            Row::Text(t) | Row::SignIn(t) => Some(t.clone()),
             Row::Meter { group, label, pct, clock, left, .. } => {
                 let value = pct.map(|p| format!("{p:.0}%")).unwrap_or_else(|| "—".into());
                 let name = format!("{group} {label}");
@@ -233,11 +238,14 @@ fn status_item(text: &str) -> MenuItem {
 
 /// The menu item for a row, or none where the platform skips it.
 fn row_item(row: &Row) -> Option<MenuItem> {
+    if let Row::SignIn(t) = row {
+        return Some(MenuItem::with_id(SIGN_IN, t, true, None));
+    }
     #[cfg(target_os = "macos")]
     {
         let (text, ink, mono) = match row {
             Row::Header(t) => (t.clone(), Ink::Secondary, false),
-            Row::Text(t) => (t.clone(), Ink::Label, false),
+            Row::Text(t) | Row::SignIn(t) => (t.clone(), Ink::Label, false),
             Row::Meter { tone, .. } => (row.columns()?, Ink::from(*tone), true),
         };
         let item = status_item(&text);
@@ -346,6 +354,7 @@ impl Tray {
             let ev = match e.id.as_ref() {
                 OPEN => TrayEvent::Open,
                 FLOATING => TrayEvent::Floating,
+                SIGN_IN => TrayEvent::SignIn,
                 // no frame may come to answer it while the window is hidden
                 QUIT => std::process::exit(0),
                 // handled here, not in a frame: a hidden window gets none,

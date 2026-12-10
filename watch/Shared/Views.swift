@@ -100,14 +100,37 @@ struct PairView: View {
                 Image("claude-idle").resizable().interpolation(.none).frame(width: 56, height: 56)
                 Text("On the Mac: TokenRunway menu › Apple Watch & iPhone sync. Enter the code it shows here.")
                     .font(.footnote).multilineTextAlignment(.center).foregroundStyle(Palette.muted)
+                #if os(watchOS)
+                // watchOS has no number keyboard, so the code is typed on our own pad.
+                Text(code.isEmpty ? "8-digit code" : code)
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(code.isEmpty ? Palette.muted : .primary)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
+                    ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"], id: \.self) { key in
+                        if key.isEmpty {
+                            Color.clear
+                        } else {
+                            Button {
+                                if key == "⌫" { _ = code.popLast() } else if code.count < 8 { code.append(key) }
+                                error = nil
+                            } label: {
+                                Text(key).font(.title3.monospacedDigit())
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                                    .background(Palette.track, in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(key == "⌫" ? "Delete" : key)
+                        }
+                    }
+                }
+                #else
                 TextField("8-digit code", text: $code)
                     .textContentType(.oneTimeCode)
-                    #if os(iOS)
                     .keyboardType(.numberPad)
                     .font(.title2.monospacedDigit())
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 240)
-                    #endif
+                #endif
                 Button(busy ? "Pairing…" : "Pair") {
                     let digits = code.filter(\.isNumber)
                     guard digits.count == 8 else { error = "The code has 8 digits."; return }

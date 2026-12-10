@@ -636,7 +636,7 @@ fn spend_line(snap: &Snapshot) -> String {
     };
     let tile = |v: f64, label: &str| format!("<span class=\"tile\"><b>{}</b> {label}</span>", crate::format::usd(v));
     format!(
-        "<div class=\"spend\"><span class=\"slabel\">API-rate value<small>not billed</small></span>{}{}{}</div>",
+        "<div class=\"spend\"><span class=\"slabel\">Claude Code + Codex<small>API-rate value, not billed</small></span>{}{}{}</div>",
         tile(sum(&|u| u.cost_today, &|c| c.cost_today), "today"),
         tile(sum(&|u| u.cost_7d, &|c| c.cost_7d), "7 days"),
         tile(sum(&|u| u.cost_30d, &|c| c.cost_30d), "30 days")

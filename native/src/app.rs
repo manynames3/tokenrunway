@@ -566,7 +566,7 @@ impl App {
                 let parts = [claude(period), codex(period)];
                 show((parts.iter().flatten().map(|p| p.0).sum(), parts.iter().flatten().map(|p| p.1).sum()))
             };
-            rows.push(Row::Header("API-rate value · not billed".into()));
+            rows.push(Row::Header("Claude Code + Codex · API-rate value".into()));
             rows.push(Row::Text(format!("{} today · {} 7d · {} 30d", total(0), total(1), total(2))));
             for (name, per) in [("Claude", &claude as &dyn Fn(usize) -> Option<(f64, u64)>), ("Codex", &codex)] {
                 if per(0).is_some() {
@@ -582,7 +582,7 @@ impl App {
             if excluded > 0 {
                 details.push(format!("Partial estimate: {excluded} tokens in 30 days lack model pricing"));
             }
-            details.push("Estimate from local logs; not subscription spend or purchased credits".into());
+            details.push("Estimate from local Claude Code and Codex logs; Claude app and web chats keep none, so they are not counted. Not subscription spend or purchased credits".into());
         }
         details.push("Remaining reset credits are not reported by providers".into());
         if crate::platform::tray::RESUME_CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {

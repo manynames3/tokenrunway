@@ -2,7 +2,9 @@
 
 **Know your runway. Keep building.**
 
-Stop interrupting your work to check whether Claude Code or Codex is about to run out. TokenRunway gives both a permanent spot on your Mac: live usage readings, reset countdowns, and two tiny companions that react as you work.
+TokenRunway shows how much Claude Code and Codex usage you have left and when each limit resets. Keep two animated companions on your Mac, glance at a widget on your way out, or ask Siri when you can get back to work.
+
+[Build for Mac](#get-running-on-macos) · [Pair a watch, iPhone or iPad](watch/README.md) · [Review automatic recovery](#keep-moving-after-your-limit-resets-opt-in)
 
 <p align="center">
   <img src="native/tests/snapshots/compact-codex.png" width="690" alt="TokenRunway floating dashboard: orange Claude and mint-green Codex pets beside their 5-hour and weekly usage bars and reset timers">
@@ -42,11 +44,21 @@ TokenRunway shows you **what you've used and when it resets**, without opening a
 
 **No guesswork:** unavailable or expired readings appear as unavailable, never as a fake 0%. Percentages show **usage consumed**, not percentage remaining. “Runway” refers to your remaining usage headroom and time to reset, not a literal token balance.
 
+## Check your limits away from the Mac
+
+In **v0.3.0**, the Mac supplies readings to optional Apple Watch, iPhone and iPad companions. The tightest limit appears first. Open the list to see all four windows, add a widget or watch complication, or ask Siri “How much TokenRunway is left?”
+
+1. Build the companion for your device using the [Xcode guide](watch/README.md).
+2. On the Mac, open **Apple Watch & iPhone sync** in the menu and enter the eight-digit code on the device. Choose **New pairing code** for each additional device.
+3. Keep the Mac app running for fresh readings. If a widget looks out of date, check the Mac before planning a long session.
+
+When you enable sync, a [Cloudflare Worker](relay/worker.js) relays percentages, reset times and activity status. The companions use that snapshot. They do not need your provider credentials or chat transcripts.
+
 ## Estimated API value in the macOS menu bar
 
 With **Bar** or **Both** enabled under **Settings → Look**, click the menu-bar icon to see local-log **API-equivalent token value** for **today, the last seven days, and the last 30 days**, separated into Claude Code and Codex. The compact floating widget remains unchanged.
 
-Values are calculated from the locally observed per-model input, output, and cache-token counts using a bundled November 2026 pricing reference from the [Anthropic API](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI API](https://developers.openai.com/api/docs/pricing). They are **not subscription bills, purchased credits, actual charges, or tokens available to spend**. Unknown-model usage is explicitly marked as unpriced/partial, not silently treated as free. Special context and service-tier pricing may not be captured. Cloud activity without corresponding local logs is not counted.
+Values are calculated from the locally observed per-model input, output, and cache-token counts using bundled model rates from the [Anthropic API](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI API](https://developers.openai.com/api/docs/pricing). They are **not subscription bills, purchased credits, actual charges, or tokens available to spend**. Unknown-model usage is explicitly marked as unpriced/partial, not silently treated as free. Special context and service-tier pricing may not be captured. Claude desktop and web chats leave no matching CLI token log, so their usage is excluded even when it affects the account balance.
 
 **Reset credits remaining:** provider quota endpoints do not expose reliable transferable reset-credit balances to this app. TokenRunway shows observed historical reset counts instead and labels the remaining balance as unavailable rather than guessing.
 
@@ -100,8 +112,9 @@ In the compact widget, click the **gear next to X**, open **Resume**, and turn o
 
 - **Codex:** Detects failed `usageLimitExceeded` turns in the local read-only Codex history database and resumes through `codex exec resume`.
 - **Claude Code:** Detects explicit API-limit failures in local Claude Code session logs, then uses `claude --resume` in non-interactive mode.
+- **Claude desktop app (separate opt-in):** With macOS Accessibility permission, TokenRunway can revisit recent chats and press **Try again** beside a usage-limit notice once capacity returns. This operates the app’s interface. Leave it off if you want to review each retry yourself.
 - **Safety:** No auto-continuation without opt-in. Completed or actively continued turns aren't intentionally retried. Resumptions are recorded to prevent duplicate sends across restarts. TokenRunway does not bypass permissions.
-- **Availability:** TokenRunway must remain running, the relevant CLI must be installed, and both the error and recovery must be verifiable. Some providers or failure formats may not be detectable. **A dispatched command is not proof the session completed successfully.**
+- **What to verify:** Keep TokenRunway running and install the relevant CLI for command-line recovery. A retry can consume quota and change files under the session’s permissions. Check the session for the result after a retry.
 
 **Already running CodexReset?** If its auto-continue is enabled, TokenRunway **defers Codex recovery** to avoid duplicate turns. CodexReset only resumes conversations that are both **selected** and **currently usage-paused**; if no selected conversation qualifies, neither app will resume anything. Select the intended paused conversations in CodexReset, or disable its auto-continue to hand control to TokenRunway. Do not enable both engines for the same conversations. TokenRunway's **Settings → Resume** tab now shows the current reason for waiting. CodexReset's chat-selection and app-server/GUI fallback features are **not yet replicated** here.
 
